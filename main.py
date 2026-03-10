@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from C1 import generate_C1
 from C2 import generate_C2
 from WindingFunction import show_winding_function_dialog
+from Winding_Diagram import show_winding_diagram_dialog
 
 
 def _format_matrix(mat: np.ndarray, max_rows: int = 200, max_cols: int = 50) -> str:
@@ -127,6 +128,7 @@ class MainWindow(QWidget):
     def _connect_signals(self):
         # Buttons
         self.btn_winding_function.clicked.connect(self.on_show_winding_function)
+        self.btn_winding_diagram.clicked.connect(self.on_show_winding_diagram)
         self.btn_generate.clicked.connect(self.on_generate_matrices)
 
         # Auto-clear on any input change
@@ -205,6 +207,24 @@ class MainWindow(QWidget):
 
         subtitle = f"Slots={n_slot}, Phases={n_phase}, Type={type_label}"
         show_winding_function_dialog(self, C1, C2, subtitle=subtitle)
+
+    def on_show_winding_diagram(self):
+        args = self._get_inputs()
+        if args is None:
+            return
+        n_slot, n_phase, type_label, type_key = args
+
+        try:
+            C1, C2 = self._compute_C1_C2(n_slot, n_phase, type_key)
+        except NotImplementedError as e:
+            self._warn(str(e), title="Not Implemented")
+            return
+        except Exception as e:
+            self._warn(str(e), title="Error")
+            return
+
+        subtitle = f"Slots={n_slot}, Phases={n_phase}, Type={type_label}"
+        show_winding_diagram_dialog(self, C1, C2, subtitle=subtitle)
 
 def runApp():
     app = QApplication.instance()
