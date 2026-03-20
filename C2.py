@@ -1,7 +1,10 @@
+# This file generates the C2 phase assignment matrix.
+# It provides implementations for supported winding types.
+
 import numpy as np
 
 
-def _generate_distributed_c2(n_slot: int, n_phase: int, winding_type: str) -> np.ndarray:
+def _generate_distributed_c2(nSlot: int, nPhase: int, windingType: str) -> np.ndarray:
     """
     Build C2 using the paper-style connection rule for distributed windings.
 
@@ -10,121 +13,130 @@ def _generate_distributed_c2(n_slot: int, n_phase: int, winding_type: str) -> np
     - Values: +1 (counterclockwise), -1 (clockwise), 0 (not connected).
     """
     # q: number of coils mapped to each phase column in C2.
-    q = n_slot // n_phase
-    C2 = np.zeros((n_slot, n_phase), dtype=int)
+    phaseCoilCount = nSlot // nPhase
+    c2Matrix = np.zeros((nSlot, nPhase), dtype=int)
 
-    if winding_type == "full_pitch_distributed":
-        n_cw = q - 2
-        row_offset = 0
-    elif winding_type == "short_pitch_distributed":
-        n_cw = q - 3
-        row_offset = 1
+    if windingType == "full_pitch_distributed":
+        cwCount = phaseCoilCount - 2
+        rowOffset = 0
+    elif windingType == "short_pitch_distributed":
+        cwCount = phaseCoilCount - 3
+        rowOffset = 1
     else:
-        raise ValueError(f"Unsupported distributed type: {winding_type!r}")
+        raise ValueError(f"Unsupported distributed type: {windingType!r}")
 
-    if n_cw <= 0:
-        raise ValueError("Distributed C2 pattern requires n_slot/n_phase >= 4.")
+    if cwCount <= 0:
+        raise ValueError("Distributed C2 pattern requires nSlot/nPhase >= 4.")
 
-    shift = n_slot // n_phase
-    n_ccw = q - n_cw
-    base_rows = np.concatenate(
+    shiftValue = nSlot // nPhase
+    ccwCount = phaseCoilCount - cwCount
+    baseRows = np.concatenate(
         [
-            np.arange(row_offset, row_offset + n_cw, dtype=int),
-            np.arange(row_offset + shift + n_cw, row_offset + shift + q, dtype=int),
+            np.arange(rowOffset, rowOffset + cwCount, dtype=int),
+            np.arange(rowOffset + shiftValue + cwCount, rowOffset + shiftValue + phaseCoilCount, dtype=int),
         ]
-    ) % n_slot
-    base_sign = np.concatenate(
+    ) % nSlot
+    baseSign = np.concatenate(
         [
-            -np.ones(n_cw, dtype=int),
-            np.ones(n_ccw, dtype=int),
+            -np.ones(cwCount, dtype=int),
+            np.ones(ccwCount, dtype=int),
         ]
     )
 
     # Phase placement order around the machine uses symmetric +/- shift from A:
     # [A, +1 shift, -1 shift, +2 shift, -2 shift, ...].
-    # For n_phase=3, this yields [A, B, C] with B=+shift and C=-shift.
-    step_order = [0]
-    step = 1
-    while len(step_order) < n_phase:
-        step_order.append(step)
-        if len(step_order) < n_phase:
-            step_order.append(-step)
-        step += 1
+    # For nPhase=3, this yields [A, B, C] with B=+shift and C=-shift.
+    stepOrder = [0]
+    stepValue = 1
+    while len(stepOrder) < nPhase:
+        stepOrder.append(stepValue)
+        if len(stepOrder) < nPhase:
+            stepOrder.append(-stepValue)
+        stepValue += 1
 
-    for ph, step_mul in enumerate(step_order):
-        rows = (base_rows + step_mul * shift) % n_slot
-        C2[rows, ph] = base_sign
+    for phaseIdx, stepMul in enumerate(stepOrder):
+        rowIndex = (baseRows + stepMul * shiftValue) % nSlot
+        c2Matrix[rowIndex, phaseIdx] = baseSign
 
-    return C2
+    return c2Matrix
 
 
-def generate_C2(winding_type: str, n_slot: int, n_phase: int) -> np.ndarray:
+def generate_C2(windingType: str, nSlot: int, nPhase: int) -> np.ndarray:
 
-    if n_slot <= 0 or n_phase <= 0:
-        raise ValueError("n_slot and n_phase must be positive integers.")
+    if nSlot <= 0 or nPhase <= 0:
+        raise ValueError("nSlot and nPhase must be positive integers.")
 
-    match winding_type:
+    match windingType:
         case "fractional_slot_concentrated":
-            if n_slot % (2 * n_phase) == 0:
-                belt = n_slot // (2 * n_phase)
-                phase_seq = np.repeat(np.arange(n_phase), belt)
-                phase_seq = np.tile(phase_seq, 2)
-                phase_seq = np.roll(phase_seq, -1)
+            if nSlot % (2 * nPhase) == 0:
+                beltCount = nSlot // (2 * nPhase)
+                phaseSequence = np.repeat(np.arange(nPhase), beltCount)
+                phaseSequence = np.tile(phaseSequence, 2)
+                phaseSequence = np.roll(phaseSequence, -1)
 
-                sign = np.zeros(n_slot, dtype=int)
-                sign[0] = 1
-                half = n_slot // 2
-                for i in range(1, n_slot):
-                    if i % half == (half - 1):
-                        sign[i] = sign[i - 1]
+                signArray = np.zeros(nSlot, dtype=int)
+                signArray[0] = 1
+                halfCycle = nSlot // 2
+                for idx in range(1, nSlot):
+                    if idx % halfCycle == (halfCycle - 1):
+                        signArray[idx] = signArray[idx - 1]
                     else:
-                        sign[i] = -sign[i - 1]
+                        signArray[idx] = -signArray[idx - 1]
 
-                C2 = np.zeros((n_slot, n_phase), dtype=int)
-                C2[np.arange(n_slot), phase_seq] = sign
-                return C2
+                c2Matrix = np.zeros((nSlot, nPhase), dtype=int)
+                c2Matrix[np.arange(nSlot), phaseSequence] = signArray
+                return c2Matrix
 
-            i = np.arange(n_slot)
-            theta_coil = 2.0 * np.pi * i / n_slot
-            theta_k = (2.0 * np.pi / n_phase) * np.arange(n_phase)
-            diff = theta_coil[:, None] - theta_k[None, :]
-            diff = (diff + np.pi) % (2.0 * np.pi) - np.pi
-            proj = np.cos(diff)
-            k_idx = np.argmax(np.abs(proj), axis=1)
-            rel = diff[np.arange(n_slot), k_idx]
-            sgn = np.where(np.cos(rel) >= 0.0, 1, -1)
+            slotIndex = np.arange(nSlot)
+            thetaCoil = 2.0 * np.pi * slotIndex / nSlot
+            thetaPhase = (2.0 * np.pi / nPhase) * np.arange(nPhase)
+            thetaDiff = thetaCoil[:, None] - thetaPhase[None, :]
+            thetaDiff = (thetaDiff + np.pi) % (2.0 * np.pi) - np.pi
+            projection = np.cos(thetaDiff)
+            phaseIndex = np.argmax(np.abs(projection), axis=1)
+            relativeTheta = thetaDiff[np.arange(nSlot), phaseIndex]
+            signArray = np.where(np.cos(relativeTheta) >= 0.0, 1, -1)
 
-            C2 = np.zeros((n_slot, n_phase), dtype=int)
-            C2[np.arange(n_slot), k_idx] = sgn
-            return C2
+            c2Matrix = np.zeros((nSlot, nPhase), dtype=int)
+            c2Matrix[np.arange(nSlot), phaseIndex] = signArray
+            return c2Matrix
 
         case "full_pitch_distributed":
-            if n_slot % 2 != 0:
-                raise ValueError("full_pitch_distributed requires an even n_slot.")
-            if n_slot % n_phase != 0:
-                raise ValueError("n_slot must be divisible by n_phase for distributed windings.")
+            if nSlot % 2 != 0:
+                raise ValueError("full_pitch_distributed requires an even nSlot.")
+            if nSlot % nPhase != 0:
+                raise ValueError("nSlot must be divisible by nPhase for distributed windings.")
             return _generate_distributed_c2(
-                n_slot=n_slot,
-                n_phase=n_phase,
-                winding_type="full_pitch_distributed",
+                nSlot=nSlot,
+                nPhase=nPhase,
+                windingType="full_pitch_distributed",
             )
 
         case "short_pitch_distributed":
-            if n_slot % 2 != 0:
-                raise ValueError("short_pitch_distributed requires an even n_slot.")
-            if n_slot % n_phase != 0:
-                raise ValueError("n_slot must be divisible by n_phase for distributed windings.")
+            if nSlot % 2 != 0:
+                raise ValueError("short_pitch_distributed requires an even nSlot.")
+            if nSlot % nPhase != 0:
+                raise ValueError("nSlot must be divisible by nPhase for distributed windings.")
             return _generate_distributed_c2(
-                n_slot=n_slot,
-                n_phase=n_phase,
-                winding_type="short_pitch_distributed",
+                nSlot=nSlot,
+                nPhase=nPhase,
+                windingType="short_pitch_distributed",
             )
 
         case "concentric":
-            raise NotImplementedError("C2 for 'concentric' is not implemented yet.")
+            if nSlot % 2 != 0:
+                raise ValueError("concentric requires an even nSlot.")
+            if nSlot % nPhase != 0:
+                raise ValueError("nSlot must be divisible by nPhase for concentric winding.")
+            # Per paper Example 4, concentric winding uses the same C2 as short-pitch.
+            return _generate_distributed_c2(
+                nSlot=nSlot,
+                nPhase=nPhase,
+                windingType="short_pitch_distributed",
+            )
 
         case "hairpin":
             raise NotImplementedError("C2 for 'hairpin' is not implemented yet.")
 
         case _:
-            raise ValueError(f"Unknown winding_type: {winding_type!r}")
+            raise ValueError(f"Unknown windingType: {windingType!r}")

@@ -1,0 +1,164 @@
+---
+description: Always apply Python code style, naming, structure, and comment rules for this project
+alwaysApply: true
+---
+
+Apply the following rules to all generated and edited code.
+
+## Formatting rules
+
+- Use 4 spaces for indentation.
+- Indent the body of every `if`, `for`, `while`, `try`, `with`, `def`, and `class` block by 4 spaces.
+- Use consistent extra indentation for nested blocks.
+- Use spaces to improve readability.
+- Leave one blank line between logical sections when it improves clarity.
+- Leave two blank lines between top-level function and class definitions.
+- Keep line breaks clean and readable when an expression becomes too long.
+
+## Naming rules
+
+- Use camelCase for variables, functions, and methods.
+- Use PascalCase for class names.
+- Use UPPER_CASE for important constants.
+- Use clear and descriptive names.
+- Do not use one-letter variable names unless there is a strong reason.
+- Use abbreviations only when they are clear and easy to understand.
+- Prefer self-documenting names.
+
+## File documentation rules
+
+- Every code file must begin with a short header comment.
+- The header comment must explain the purpose of the file in simple English.
+- Keep the file header short, direct, and easy to understand.
+
+Example:
+
+```python
+# This file handles winding diagram generation.
+# It reads the input data and draws the final diagram.
+```
+
+## Function and class comment rules
+
+- Every complex function must include a short comment before its implementation.
+- The comment must explain the purpose of the function and briefly describe its logic.
+- Every class must include a short comment before its implementation.
+- The comment must explain the role of the class and how it is used.
+- Do not over-comment simple or obvious code.
+- Focus comments on logic that helps a reader understand the design.
+
+Example:
+
+```python
+# This function builds the slot-to-coil mapping.
+# It checks the winding type and returns the correct connection data.
+def buildSlotMapping():
+    pass
+```
+
+```python
+# This class stores the winding input data and helper methods.
+# It gives other parts of the program a simple way to read and validate settings.
+class WindingConfig:
+    pass
+```
+
+## Comment style rules
+
+- Write all comments in plain, simple, natural English.
+- Keep comments direct, concrete, and easy to picture.
+- Avoid overly formal, vague, or abstract language.
+- Avoid unnecessary comments for obvious code.
+
+Good examples:
+
+```python
+# Move to the next slot on the left.
+# Skip this value because it is outside the valid range.
+# This keeps the diagram centered when the window size changes.
+```
+
+## Function design rules
+
+- Keep each function focused on one clear task.
+- Avoid functions that do many unrelated things.
+- If a function becomes too long or hard to read, split it into smaller helper functions.
+- Prefer small and readable functions over large monolithic functions.
+- Use return values clearly instead of relying on hidden side effects when possible.
+
+## Class design rules
+
+- Each class should have one clear responsibility.
+- Do not put unrelated logic into the same class.
+- Keep class interfaces simple and easy to understand.
+- Organize data and behavior around the main purpose of the class.
+- Prefer composition and helper methods over deeply nested class logic.
+
+## Module and import rules
+
+- Keep each file focused on one main purpose.
+- Put related classes and functions in the same module only when they belong together.
+- Keep imports clean and grouped.
+- Import only what is needed.
+- Avoid circular imports.
+- Avoid wildcard imports such as `from module import *`.
+
+## Constant rules
+
+- Avoid magic numbers in code.
+- Use named constants for important fixed values.
+- Choose constant names that clearly explain what the value means.
+
+## Safety and boundary rules
+
+- Check boundaries before accessing lists, matrices, dictionaries, or other containers.
+- Validate inputs when needed.
+- Handle invalid or unexpected cases in a clear way.
+- Do not assume data is always valid unless the program design guarantees it.
+- Raise clear exceptions or return clear error messages when something goes wrong.
+
+## Reuse rules
+
+- Avoid repeating the same logic in multiple places.
+- Move repeated logic into helper functions when that improves clarity.
+- Prefer reusable helper functions over copy-pasted code.
+
+## Initialization rules
+
+- Initialize variables clearly and as early as possible.
+- Do not leave variables in an unclear or half-defined state.
+- Give variables sensible default values when needed.
+- Keep default values easy to understand.
+
+## Boolean style rules
+
+- Use clear boolean names such as `isValid`, `hasError`, and `canDraw`.
+- Do not compare boolean values to `True` or `False` unless there is a clear reason.
+- Prefer direct conditions that read naturally.
+
+## Data structure rules
+
+- Choose data structures that match the problem clearly.
+- Use lists, dictionaries, sets, tuples, and classes in a way that is easy to understand.
+- Do not use a more complex structure if a simpler one is enough.
+- Keep matrix or tensor data organized in a consistent format throughout the project.
+
+## Readability priority
+
+- Prioritize readability and maintainability over clever or overly compact code.
+- Do not use tricky shortcuts if they make the code harder to understand.
+- Write code that another student, teammate, or grader can read quickly.
+
+## Project consistency rules
+
+- Follow the existing project structure.
+- Keep new code consistent with the current codebase.
+- Keep existing file names, class names, and public function names unchanged by default.
+- Only rename them when the user explicitly requests it or gives approval after being asked.
+- Do not break required file interfaces, module interfaces, or public APIs.
+
+## Final behavior rules
+
+- Before finishing, check whether the generated or edited code follows these project rules.
+- When there is a conflict between a style shortcut and readability, choose readability.
+- When there is a conflict between a large refactor and task safety, keep the change smaller and safer.
