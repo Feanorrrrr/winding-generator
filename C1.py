@@ -4,7 +4,9 @@
 import numpy as np
 
 
-def _generate_distributed_c1(nSlot: int, coilSpan: int) -> np.ndarray:
+def _generate_distributed_c1(nSlot: int, nPhase: int, coilSpan: int) -> np.ndarray:
+    if nSlot % nPhase != 0:
+        raise ValueError("nSlot must be divisible by nPhase for distributed windings.")
     c1Matrix = np.zeros((nSlot, nSlot), dtype=int)
     slotIndex = np.arange(nSlot)
     c1Matrix[slotIndex, slotIndex] = 1
@@ -65,7 +67,7 @@ def generate_C1(windingType: str, nSlot: int, nPhase: int) -> np.ndarray:
                 raise ValueError("full_pitch_distributed requires an even nSlot.")
             if nSlot % nPhase != 0:
                 raise ValueError("nSlot must be divisible by nPhase for distributed windings.")
-            return _generate_distributed_c1(nSlot=nSlot, coilSpan=nSlot // 2)
+            return _generate_distributed_c1(nSlot=nSlot, nPhase=nPhase, coilSpan=nSlot // 2)
 
         case "short_pitch_distributed":
             if nSlot % 2 != 0:
@@ -75,7 +77,7 @@ def generate_C1(windingType: str, nSlot: int, nPhase: int) -> np.ndarray:
             coilSpan = (nSlot // 2) - 1
             if coilSpan <= 0:
                 raise ValueError("short_pitch_distributed requires nSlot >= 4.")
-            return _generate_distributed_c1(nSlot=nSlot, coilSpan=coilSpan)
+            return _generate_distributed_c1(nSlot=nSlot, nPhase=nPhase, coilSpan=coilSpan)
 
         case "concentric":
             if nSlot % 2 != 0:

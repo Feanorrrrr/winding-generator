@@ -70,6 +70,11 @@ class WindingConfig:
 - Avoid overly formal, vague, or abstract language.
 - Avoid unnecessary comments for obvious code.
 
+## UI language rules
+
+- All content shown in interactive pages must use English consistently.
+- Do not use Chinese for user-facing labels, tooltips, buttons, dialog text, or other UI copy.
+
 Good examples:
 
 ```python

@@ -36,6 +36,10 @@ _DEFAULT_CONFIG: Dict[str, Any] = {
     "phase_marker_outer_size": 10.0,
     "phase_marker_inner_size": 6.0,
     "phase_marker_line_width": 1.2,
+    "radial_inner_radius": 1.8,
+    "radial_outer_radius": 2.6,
+    "radial_outer_arc_extra_deg": 0.0,
+    "radial_slot_label_offset": 0.4,
 }
 
 
@@ -75,6 +79,429 @@ PHASE_MARKER_INNER_SIZE = float(
     _CFG.get("phase_marker_inner_size", float(_CFG.get("phase_marker_inner_radius", 0.04)) * 140.0)
 )
 PHASE_MARKER_LINE_WIDTH = float(_CFG["phase_marker_line_width"])
+RADIAL_INNER_RADIUS = float(_CFG["radial_inner_radius"])
+RADIAL_OUTER_RADIUS = float(_CFG["radial_outer_radius"])
+RADIAL_OUTER_ARC_EXTRA_DEG = float(_CFG["radial_outer_arc_extra_deg"])
+RADIAL_SLOT_LABEL_OFFSET = float(_CFG["radial_slot_label_offset"])
+
+
+def drawRadialSlot(
+    centerPos: Tuple[float, float],
+    innerRadius: float,
+    outerRadius: float,
+    centerAngleDeg: float,
+    initialAngleDeg: float,
+    outerArcExtraDeg: float = RADIAL_OUTER_ARC_EXTRA_DEG,
+) -> Dict[str, Any]:
+    """
+    Build artists/geometric points for one radial slot shape.
+
+    Parameters:
+    - centerPos: (cx, cy)
+    - innerRadius: small radius
+    - outerRadius: big radius
+    - centerAngleDeg: angle between two radial sides (degrees)
+    - initialAngleDeg: first side angle from +x, CCW (degrees)
+    - outerArcExtraDeg: extra degrees added to outer arc input angle
+
+    Geometry:
+    - Side 1: ray segment at initialAngleDeg, from innerRadius to outerRadius.
+    - Side 2: ray segment at initialAngleDeg + centerAngleDeg.
+    - Connect two inner endpoints with straight line.
+    - Connect two outer endpoints with createDegreeArc using
+      degree=(2*centerAngleDeg + outerArcExtraDeg).
+    """
+    outerArcDeg = 2.0 * float(centerAngleDeg) + float(outerArcExtraDeg)
+
+    cx, cy = centerPos
+    theta1 = np.deg2rad(float(initialAngleDeg))
+    theta2 = np.deg2rad(float(initialAngleDeg) + float(centerAngleDeg))
+
+    inner1 = (cx + innerRadius * np.cos(theta1), cy + innerRadius * np.sin(theta1))
+    outer1 = (cx + outerRadius * np.cos(theta1), cy + outerRadius * np.sin(theta1))
+    inner2 = (cx + innerRadius * np.cos(theta2), cy + innerRadius * np.sin(theta2))
+    outer2 = (cx + outerRadius * np.cos(theta2), cy + outerRadius * np.sin(theta2))
+
+    side1 = Line2D(
+        [inner1[0], outer1[0]],
+        [inner1[1], outer1[1]],
+        color="#666666",
+        lw=1.2,
+        zorder=4,
+    )
+    side2 = Line2D(
+        [inner2[0], outer2[0]],
+        [inner2[1], outer2[1]],
+        color="#666666",
+        lw=1.2,
+        zorder=4,
+    )
+    innerChord = Line2D(
+        [inner1[0], inner2[0]],
+        [inner1[1], inner2[1]],
+        color="#666666",
+        lw=1.2,
+        zorder=4,
+    )
+
+    # Build both arc candidates and keep the one farther from center
+    # at its middle sample point (outer side).
+    arcDown = createDegreeArc(
+        outer1,
+        outer2,
+        outerArcDeg,
+        "solid",
+        1.2,
+        0,
+        color="#666666",
+        zorder=4,
+        nPoints=120,
+    )
+    arcUp = createDegreeArc(
+        outer1,
+        outer2,
+        outerArcDeg,
+        "solid",
+        1.2,
+        1,
+        color="#666666",
+        zorder=4,
+        nPoints=120,
+    )
+
+    midIdxDown = len(arcDown.get_xdata()) // 2
+    midIdxUp = len(arcUp.get_xdata()) // 2
+    distDown = float(
+        np.hypot(
+            arcDown.get_xdata()[midIdxDown] - cx,
+            arcDown.get_ydata()[midIdxDown] - cy,
+        )
+    )
+    distUp = float(
+        np.hypot(
+            arcUp.get_xdata()[midIdxUp] - cx,
+            arcUp.get_ydata()[midIdxUp] - cy,
+        )
+    )
+    outerArc = arcDown if distDown >= distUp else arcUp
+
+    artists: List = [side1, side2, innerChord, outerArc]
+    points: Dict[str, Tuple[float, float]] = {
+        "inner_1": inner1,
+        "outer_1": outer1,
+        "inner_2": inner2,
+        "outer_2": outer2,
+    }
+    return {"artists": artists, "points": points}
+
+def createRadialSlotLayoutFigure(
+    nSlot: int,
+    *,
+    centerPos: Tuple[float, float] = (0.0, 0.0),
+    innerRadius: float = RADIAL_INNER_RADIUS,
+    outerRadius: float = RADIAL_OUTER_RADIUS,
+    slotLabelOffset: float = RADIAL_SLOT_LABEL_OFFSET,
+) -> Tuple[Figure, object]:
+    """
+    Create radial slot layout figure.
+
+    Rule:
+    - There are nSlot slots and nSlot empty sectors.
+    - Split 360 degrees into 2*nSlot equal parts.
+    - Slot center-angle = 180 / nSlot.
+    - Each slot uses same center/inner/outer radius and center-angle;
+      only initial angle differs by 2*slotAngle for alternating empty sectors.
+    - After all slots, draw two concentric circles at center;
+      inner one is filled (start-head style).
+    """
+    if nSlot <= 0:
+        raise ValueError("nSlot must be positive.")
+
+    fig = Figure(figsize=(7.2, 7.2), dpi=100)
+    ax = fig.add_subplot(1, 1, 1)
+
+    slotMidpoints = _drawRadialSlotsAndLabels(
+        ax=ax,
+        nSlot=nSlot,
+        centerPos=centerPos,
+        innerRadius=innerRadius,
+        outerRadius=outerRadius,
+        slotLabelOffset=slotLabelOffset,
+        drawCenterMarkers=True,
+    )
+
+    cx, cy = centerPos
+    pad = max(outerRadius * 0.35, slotLabelOffset + 0.2)
+    limit = outerRadius + pad
+    ax.set_xlim(cx - limit, cx + limit)
+    ax.set_ylim(cy - limit, cy + limit)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    fig.tight_layout()
+    _ = slotMidpoints
+    return fig, ax
+
+
+def _drawRadialSlotsAndLabels(
+    *,
+    ax,
+    nSlot: int,
+    centerPos: Tuple[float, float],
+    innerRadius: float,
+    outerRadius: float,
+    slotLabelOffset: float,
+    drawCenterMarkers: bool,
+) -> List[Tuple[float, float]]:
+    """Draw radial slot geometry/labels and return slot center points."""
+    slotAngleDeg = 180.0 / float(nSlot)   # equals 360 / (2*nSlot)
+    stepAngleDeg = 2.0 * slotAngleDeg     # leave one empty sector between slots
+
+    cx, cy = centerPos
+    slotMidpoints: List[Tuple[float, float]] = []
+    radialArtists: List = []
+    slotCenterAnglesDeg: List[float] = []
+
+    # Slot numbering convention:
+    # - Slot 1 is closest to +Y direction (top of the plot).
+    # - Slot indices increase clockwise.
+    firstSlotInitialAngleDeg = 90.0 - 0.5 * slotAngleDeg
+    for slotIdx in range(nSlot):
+        initialAngleDeg = firstSlotInitialAngleDeg - slotIdx * stepAngleDeg
+        slotObj = drawRadialSlot(
+            centerPos=centerPos,
+            innerRadius=innerRadius,
+            outerRadius=outerRadius,
+            centerAngleDeg=slotAngleDeg,
+            initialAngleDeg=initialAngleDeg,
+        )
+        for artist in slotObj["artists"]:
+            ax.add_line(artist)
+            radialArtists.append(artist)
+
+        # Slot midpoint: average radius, center angle of this slot sector.
+        midRadius = 0.5 * (innerRadius + outerRadius)
+        centerAngleDeg = initialAngleDeg + 0.5 * slotAngleDeg
+        midAngleRad = np.deg2rad(centerAngleDeg)
+        midX = cx + midRadius * np.cos(midAngleRad)
+        midY = cy + midRadius * np.sin(midAngleRad)
+        slotMidpoints.append((midX, midY))
+        slotCenterAnglesDeg.append(centerAngleDeg)
+
+    if drawCenterMarkers:
+        # Mark every slot midpoint with the same concentric marker (black).
+        for mx, my in slotMidpoints:
+            ax.plot(
+                mx,
+                my,
+                marker="o",
+                markersize=PHASE_MARKER_OUTER_SIZE,
+                markerfacecolor="none",
+                markeredgecolor="#000000",
+                markeredgewidth=PHASE_MARKER_LINE_WIDTH,
+                linestyle="None",
+                zorder=8,
+            )
+            ax.plot(
+                mx,
+                my,
+                marker="o",
+                markersize=PHASE_MARKER_INNER_SIZE,
+                markerfacecolor="#000000",
+                markeredgecolor="#000000",
+                markeredgewidth=PHASE_MARKER_LINE_WIDTH,
+                linestyle="None",
+                zorder=9,
+            )
+
+    # Draw slot numbers outside each slot, following the same numbering
+    # convention as linear view (1..nSlot).
+    labelRadius = outerRadius + slotLabelOffset
+    for slotIdx, centerAngleDeg in enumerate(slotCenterAnglesDeg):
+        angleRad = np.deg2rad(centerAngleDeg)
+        labelX = cx + labelRadius * np.cos(angleRad)
+        labelY = cy + labelRadius * np.sin(angleRad)
+        ax.text(
+            labelX,
+            labelY,
+            str(slotIdx + 1),
+            ha="center",
+            va="center",
+            fontsize=10,
+            color="#333333",
+            zorder=10,
+        )
+    _ = radialArtists
+    return slotMidpoints
+
+
+def _getSideUpFlags(sign: int) -> Tuple[bool, bool]:
+    """
+    Return (firstSideIsUp, secondSideIsUp) in display convention.
+    Current convention has been flipped to match requested visualization.
+    """
+    currentForward = sign >= 0
+    if currentForward:
+        return False, True
+    return True, False
+
+
+def _drawRadialDirectionMarker(
+    ax,
+    *,
+    centerPoint: Tuple[float, float],
+    isUp: bool,
+    color: str,
+) -> List:
+    """Draw radial slot-center marker: up='x in circle', down='dot in circle'."""
+    artists: List = []
+    xCoord, yCoord = centerPoint
+    outer = ax.plot(
+        xCoord,
+        yCoord,
+        marker="o",
+        markersize=PHASE_MARKER_OUTER_SIZE,
+        markerfacecolor="none",
+        markeredgecolor=color,
+        markeredgewidth=PHASE_MARKER_LINE_WIDTH,
+        linestyle="None",
+        zorder=8,
+    )[0]
+    artists.append(outer)
+
+    if isUp:
+        inner = ax.plot(
+            xCoord,
+            yCoord,
+            marker="x",
+            markersize=PHASE_MARKER_INNER_SIZE,
+            markeredgecolor=color,
+            markeredgewidth=PHASE_MARKER_LINE_WIDTH,
+            linestyle="None",
+            zorder=9,
+        )[0]
+    else:
+        inner = ax.plot(
+            xCoord,
+            yCoord,
+            marker="o",
+            markersize=PHASE_MARKER_INNER_SIZE,
+            markerfacecolor=color,
+            markeredgecolor=color,
+            markeredgewidth=PHASE_MARKER_LINE_WIDTH,
+            linestyle="None",
+            zorder=9,
+        )[0]
+    artists.append(inner)
+    return artists
+
+
+def _createOuterSemicircle(
+    *,
+    startPoint: Tuple[float, float],
+    endPoint: Tuple[float, float],
+    centerPos: Tuple[float, float],
+    color: str,
+) -> Line2D:
+    """Create near-semicircle arc and keep the outer (farther from center) one."""
+    # Geometry.createDegreeArc requires 0 < degree < 180.
+    # Use a value very close to 180 to visually match a semicircle.
+    nearSemicircleDeg = 179.0
+    arcDown = createDegreeArc(
+        startPoint,
+        endPoint,
+        nearSemicircleDeg,
+        "solid",
+        PHASE_BRANCH_LINE_WIDTH,
+        0,
+        color=color,
+        zorder=5,
+        nPoints=JOA_N_POINTS,
+    )
+    arcUp = createDegreeArc(
+        startPoint,
+        endPoint,
+        nearSemicircleDeg,
+        "solid",
+        PHASE_BRANCH_LINE_WIDTH,
+        1,
+        color=color,
+        zorder=5,
+        nPoints=JOA_N_POINTS,
+    )
+
+    cx, cy = centerPos
+    downMid = len(arcDown.get_xdata()) // 2
+    upMid = len(arcUp.get_xdata()) // 2
+    distDown = float(np.hypot(arcDown.get_xdata()[downMid] - cx, arcDown.get_ydata()[downMid] - cy))
+    distUp = float(np.hypot(arcUp.get_xdata()[upMid] - cx, arcUp.get_ydata()[upMid] - cy))
+    return arcDown if distDown >= distUp else arcUp
+
+
+def _drawRadialPhase(
+    ax,
+    *,
+    coils: Sequence[_CoilConnection],
+    slotCenters: Sequence[Tuple[float, float]],
+    centerPos: Tuple[float, float],
+    color: str,
+) -> List:
+    """Draw one phase on radial layout and return artists."""
+    artists: List = []
+    for coil in coils:
+        firstSideIsUp, secondSideIsUp = _getSideUpFlags(coil.sign)
+        firstCenter = slotCenters[coil.startSlot]
+        secondCenter = slotCenters[coil.endSlot]
+
+        artists.extend(
+            _drawRadialDirectionMarker(
+                ax,
+                centerPoint=firstCenter,
+                isUp=firstSideIsUp,
+                color=color,
+            )
+        )
+        artists.extend(
+            _drawRadialDirectionMarker(
+                ax,
+                centerPoint=secondCenter,
+                isUp=secondSideIsUp,
+                color=color,
+            )
+        )
+
+        # Current direction along the coil connection follows C2 sign.
+        if coil.sign >= 0:
+            arcStart, arcEnd = firstCenter, secondCenter
+        else:
+            arcStart, arcEnd = secondCenter, firstCenter
+
+        arc = _createOuterSemicircle(
+            startPoint=arcStart,
+            endPoint=arcEnd,
+            centerPos=centerPos,
+            color=color,
+        )
+        ax.add_line(arc)
+        artists.append(arc)
+
+        xData = arc.get_xdata()
+        yData = arc.get_ydata()
+        midIdx = len(xData) // 2
+        arr = ax.annotate(
+            "",
+            xy=(xData[min(len(xData) - 1, midIdx + 1)], yData[min(len(yData) - 1, midIdx + 1)]),
+            xytext=(xData[max(0, midIdx - 1)], yData[max(0, midIdx - 1)]),
+            arrowprops=dict(
+                arrowstyle="->",
+                color=color,
+                lw=max(1.0, PHASE_BRANCH_LINE_WIDTH),
+                shrinkA=0,
+                shrinkB=0,
+            ),
+            zorder=6,
+        )
+        artists.append(arr)
+    return artists
 
 
 @dataclass(frozen=True)
@@ -143,7 +570,7 @@ def _drawSlotFrame(ax, nSlot: int, repeatSlots: int, slotHeight: float = 1.0) ->
 
 def _drawJoArrow(
     ax,
-    lowerFocusPoints: Sequence[Tuple[float, float]],
+    edgeConnections: Sequence[Tuple[Tuple[float, float], Tuple[float, float]]],
     *,
     color: str,
     arcDeg: float = JOA_ARC_DEG,
@@ -151,15 +578,12 @@ def _drawJoArrow(
     lineWidth: float = JOA_LINE_WIDTH,
     upOrDown: int = JOA_UP_OR_DOWN,
 ) -> List:
-    """Draw jumping-order arc arrows between consecutive lower focal points."""
+    """Draw jumping-order arcs from previous 2nd side to next 1st side."""
     artists: List = []
-    pointCount = len(lowerFocusPoints)
-    if pointCount < 2:
+    if len(edgeConnections) == 0:
         return artists
 
-    for idx in range(pointCount - 1):
-        startPoint = lowerFocusPoints[idx]
-        endPoint = lowerFocusPoints[idx + 1]
+    for startPoint, endPoint in edgeConnections:
 
         arc = createDegreeArc(
             startPoint,
@@ -230,7 +654,7 @@ def _drawPhaseStartEndArrows(
     )
 
     # Use marker circles in point units so they stay circular under aspect changes.
-    # Start marker: two hollow concentric circles at arrow tail.
+    # Start marker: filled inner circle (start).
     startTailCenter = (xStart, yStart - arrowLen)
     startOuter = ax.plot(
         startTailCenter[0],
@@ -248,14 +672,14 @@ def _drawPhaseStartEndArrows(
         startTailCenter[1],
         marker="o",
         markersize=PHASE_MARKER_INNER_SIZE,
-        markerfacecolor="none",
+        markerfacecolor=color,
         markeredgecolor=color,
         markeredgewidth=PHASE_MARKER_LINE_WIDTH,
         linestyle="None",
         zorder=8,
     )[0]
 
-    # End marker: arrow head points to concentric circles, inner one filled.
+    # End marker: hollow inner circle (end).
     endHeadCenter = (xEnd, yEnd - arrowLen)
     endOuter = ax.plot(
         endHeadCenter[0],
@@ -273,7 +697,7 @@ def _drawPhaseStartEndArrows(
         endHeadCenter[1],
         marker="o",
         markersize=PHASE_MARKER_INNER_SIZE,
-        markerfacecolor=color,
+        markerfacecolor="none",
         markeredgecolor=color,
         markeredgewidth=PHASE_MARKER_LINE_WIDTH,
         linestyle="None",
@@ -291,6 +715,7 @@ def _drawPhase(
     coils: Sequence[_CoilConnection],
     nSlot: int,
     repeatSlots: int,
+    slotUsed: np.ndarray,
     color: str,
     lineAngleDeg: float,
 ) -> List:
@@ -300,9 +725,10 @@ def _drawPhase(
     if not coils:
         return artists
 
-    # Occupancy map per phase: first side in a slot goes to left edge, second to right edge.
-    slotUsed = np.zeros(nSlot, dtype=int)
-    lowerFocusPoints: List[Tuple[float, float]] = []
+    # Global occupancy map across all phases:
+    # first side in a slot -> left edge, second side -> right edge.
+    firstSideLowerPoints: List[Tuple[float, float]] = []
+    secondSideLowerPoints: List[Tuple[float, float]] = []
     lowerLeftMidpoints: List[Tuple[float, float]] = []
     lowerRightMidpoints: List[Tuple[float, float]] = []
 
@@ -314,27 +740,39 @@ def _drawPhase(
             repeatSlots=repeatSlots,
         )
 
-        # C1(+1) endpoint => up arrow
+        firstSideIsUp, secondSideIsUp = _getSideUpFlags(coil.sign)
+
+        # First side in C1 (value +1) slot edge placement.
         occPos = int(slotUsed[coil.startSlot])
         xPosEdge = xPos + (-SLOT_SIDE_OFFSET if occPos == 0 else SLOT_SIDE_OFFSET)
         slotUsed[coil.startSlot] += 1
 
-        # C1(-1) endpoint => down arrow
+        # Second side in C1 (value -1) slot edge placement.
         occNeg = int(slotUsed[coil.endSlot])
         xNegEdge = xNeg + (-SLOT_SIDE_OFFSET if occNeg == 0 else SLOT_SIDE_OFFSET)
         slotUsed[coil.endSlot] += 1
 
+        if firstSideIsUp:
+            posHead, posTail = (xPosEdge, 0.92), (xPosEdge, 0.12)
+        else:
+            posHead, posTail = (xPosEdge, 0.12), (xPosEdge, 0.92)
+
+        if secondSideIsUp:
+            negHead, negTail = (xNegEdge, 0.92), (xNegEdge, 0.12)
+        else:
+            negHead, negTail = (xNegEdge, 0.12), (xNegEdge, 0.92)
+
         arrPos = ax.annotate(
             "",
-            xy=(xPosEdge, 0.92),
-            xytext=(xPosEdge, 0.12),
+            xy=posHead,
+            xytext=posTail,
             arrowprops=dict(arrowstyle="->", color=color, lw=PHASE_ARROW_LINE_WIDTH),
             zorder=6,
         )
         arrNeg = ax.annotate(
             "",
-            xy=(xNegEdge, 0.12),
-            xytext=(xNegEdge, 0.92),
+            xy=negHead,
+            xytext=negTail,
             arrowprops=dict(arrowstyle="->", color=color, lw=PHASE_ARROW_LINE_WIDTH),
             zorder=6,
         )
@@ -380,7 +818,8 @@ def _drawPhase(
         )
         artists.append(labelUp)
 
-        lowerFocusPoints.append((xDown, yDown))
+        firstSideLowerPoints.append(bottomPointA)
+        secondSideLowerPoints.append(bottomPointB)
 
         # Store left/right lower slanted edge midpoints in coil order.
         if bottomPointA[0] <= bottomPointB[0]:
@@ -390,13 +829,11 @@ def _drawPhase(
         lowerLeftMidpoints.append(((leftPoint[0] + xDown) * 0.5, (leftPoint[1] + yDown) * 0.5))
         lowerRightMidpoints.append(((rightPoint[0] + xDown) * 0.5, (rightPoint[1] + yDown) * 0.5))
 
-    artists.extend(
-        _drawJoArrow(
-            ax,
-            lowerFocusPoints,
-            color=color,
-        )
-    )
+    joEdgeConnections = [
+        (secondSideLowerPoints[idx], firstSideLowerPoints[idx + 1])
+        for idx in range(len(firstSideLowerPoints) - 1)
+    ]
+    artists.extend(_drawJoArrow(ax, joEdgeConnections, color=color))
     if lowerLeftMidpoints and lowerRightMidpoints:
         artists.extend(
             _drawPhaseStartEndArrows(
@@ -435,6 +872,9 @@ def createWindingDiagramFigure(
 
     _drawSlotFrame(ax, nSlot=nSlot, repeatSlots=repeatSlots, slotHeight=1.0)
 
+    # Share slot occupancy across all phases so different phases do not overlap
+    # on the same slot side.
+    slotUsed = np.zeros(nSlot, dtype=int)
     phaseArtists: Dict[int, List] = {}
     for phaseIdx in range(nPhase):
         color = PHASE_COLORS[phaseIdx % len(PHASE_COLORS)]
@@ -444,6 +884,7 @@ def createWindingDiagramFigure(
             coils=phaseCoils[phaseIdx],
             nSlot=nSlot,
             repeatSlots=repeatSlots,
+            slotUsed=slotUsed,
             color=color,
             lineAngleDeg=lineAngleDeg,
         )
@@ -451,6 +892,64 @@ def createWindingDiagramFigure(
     ax.set_xlim(0.2, nSlot + repeatSlots + 0.8)
     ax.set_ylim(-1.4 - 0.25 * max(0, nPhase - 1), 2.1 + 0.25 * max(0, nPhase - 1))
     ax.set_aspect("auto")
+    ax.axis("off")
+    fig.tight_layout()
+    return fig, ax, phaseArtists
+
+
+def createRadialWindingDiagramFigure(
+    C1,
+    C2,
+    *,
+    centerPos: Tuple[float, float] = (0.0, 0.0),
+    innerRadius: float = RADIAL_INNER_RADIUS,
+    outerRadius: float = RADIAL_OUTER_RADIUS,
+    slotLabelOffset: float = RADIAL_SLOT_LABEL_OFFSET,
+) -> Tuple[Figure, object, Dict[int, List]]:
+    """
+    Build radial winding diagram from C1/C2.
+    Returns:
+    - fig
+    - ax
+    - phase_artists: dict {phase_idx: [artists...]} for visibility control
+    """
+    C1v = np.asarray(C1, dtype=int)
+    C2v = np.asarray(C2, dtype=int)
+    nSlot = C1v.shape[0]
+    nPhase = C2v.shape[1]
+    phaseCoils = _extractPhaseCoils(C1v, C2v)
+
+    fig = Figure(figsize=(7.8, 7.8), dpi=100)
+    ax = fig.add_subplot(1, 1, 1)
+
+    slotCenters = _drawRadialSlotsAndLabels(
+        ax=ax,
+        nSlot=nSlot,
+        centerPos=centerPos,
+        innerRadius=innerRadius,
+        outerRadius=outerRadius,
+        slotLabelOffset=slotLabelOffset,
+        drawCenterMarkers=False,
+    )
+
+    phaseArtists: Dict[int, List] = {}
+    for phaseIdx in range(nPhase):
+        color = PHASE_COLORS[phaseIdx % len(PHASE_COLORS)]
+        artists = _drawRadialPhase(
+            ax,
+            coils=phaseCoils[phaseIdx],
+            slotCenters=slotCenters,
+            centerPos=centerPos,
+            color=color,
+        )
+        phaseArtists[phaseIdx] = artists
+
+    cx, cy = centerPos
+    pad = max(outerRadius * 0.55, slotLabelOffset + 0.35)
+    limit = outerRadius + pad
+    ax.set_xlim(cx - limit, cx + limit)
+    ax.set_ylim(cy - limit, cy + limit)
+    ax.set_aspect("equal")
     ax.axis("off")
     fig.tight_layout()
     return fig, ax, phaseArtists

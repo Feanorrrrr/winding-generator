@@ -7,17 +7,92 @@ from typing import Optional
 
 import numpy as np
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QVBoxLayout,
     QLabel,
     QScrollArea,
     QWidget,
+    QHBoxLayout,
+    QPushButton,
 )
 
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
+
+
+class _CustomTitleBar(QWidget):
+    def __init__(self, parentWindow: QDialog):
+        super().__init__(parentWindow)
+        self._dragOffset: Optional[QPoint] = None
+        self._parentWindow = parentWindow
+        self._buildUi()
+
+    def _buildUi(self):
+        self.setFixedHeight(40)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 6, 8, 6)
+        row.setSpacing(6)
+
+        self.titleLabel = QLabel(self._parentWindow.windowTitle())
+        self.titleLabel.setStyleSheet("font-weight: 600;")
+        row.addWidget(self.titleLabel)
+        row.addStretch(1)
+
+        self.btnAlwaysOnTop = QPushButton("📌")
+        self.btnAlwaysOnTop.setCheckable(True)
+        self.btnAlwaysOnTop.setToolTip("Always on top")
+        self.btnAlwaysOnTop.setFixedSize(34, 26)
+        row.addWidget(self.btnAlwaysOnTop)
+
+        self.btnMinimize = QPushButton("—")
+        self.btnMinimize.setToolTip("Minimize")
+        self.btnMinimize.setFixedSize(34, 26)
+        row.addWidget(self.btnMinimize)
+
+        self.btnMaxRestore = QPushButton("□")
+        self.btnMaxRestore.setToolTip("Maximize/Restore")
+        self.btnMaxRestore.setFixedSize(34, 26)
+        row.addWidget(self.btnMaxRestore)
+
+        self.btnClose = QPushButton("✕")
+        self.btnClose.setToolTip("Close")
+        self.btnClose.setFixedSize(34, 26)
+        self.btnClose.setStyleSheet("QPushButton:hover { background: #e81123; color: white; }")
+        row.addWidget(self.btnClose)
+
+    def setMaximizedState(self, isMaximized: bool):
+        self.btnMaxRestore.setText("❐" if isMaximized else "□")
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and not self._parentWindow.isMaximized():
+            self._dragOffset = event.globalPosition().toPoint() - self._parentWindow.frameGeometry().topLeft()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._dragOffset is not None and event.buttons() & Qt.LeftButton:
+            self._parentWindow.move(event.globalPosition().toPoint() - self._dragOffset)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._dragOffset = None
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            if self._parentWindow.isMaximized():
+                self._parentWindow.showNormal()
+            else:
+                self._parentWindow.showMaximized()
+            self.setMaximizedState(self._parentWindow.isMaximized())
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
 
 def computeWindingFunction(C1, C2) -> np.ndarray:
@@ -59,22 +134,59 @@ def showWindingFunctionDialog(
     nSlot, nPhase = windingFunction.shape
 
     # ----- Qt dialog -----
-    dlg = QDialog(parent)
+    # Use an independent top-level dialog so closing it never closes main window.
+    dlg = QDialog(None)
     dlg.setWindowTitle(title)
+    dlg.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+    dlg.setAttribute(Qt.WA_QuitOnClose, False)
     dlg.resize(900, 700)
 
     layout = QVBoxLayout(dlg)
+    layout.setContentsMargins(1, 1, 1, 1)
+    layout.setSpacing(0)
+
+    titleBar = _CustomTitleBar(dlg)
+    layout.addWidget(titleBar)
+
+    body = QWidget()
+    bodyLayout = QVBoxLayout(body)
+    bodyLayout.setContentsMargins(10, 10, 10, 10)
+    bodyLayout.setSpacing(6)
+
+    def _toggleAlwaysOnTop(checked: bool):
+        wasMaximized = dlg.isMaximized()
+        windowGeometry = dlg.geometry()
+        dlg.setWindowFlag(Qt.WindowStaysOnTopHint, checked)
+        dlg.show()
+        if wasMaximized:
+            dlg.showMaximized()
+        else:
+            dlg.setGeometry(windowGeometry)
+        titleBar.btnAlwaysOnTop.setChecked(checked)
+        titleBar.setMaximizedState(dlg.isMaximized())
+
+    def _toggleMaxRestore():
+        if dlg.isMaximized():
+            dlg.showNormal()
+        else:
+            dlg.showMaximized()
+        titleBar.setMaximizedState(dlg.isMaximized())
+
+    titleBar.btnAlwaysOnTop.toggled.connect(_toggleAlwaysOnTop)
+    titleBar.btnMinimize.clicked.connect(dlg.showMinimized)
+    titleBar.btnMaxRestore.clicked.connect(_toggleMaxRestore)
+    titleBar.btnClose.clicked.connect(dlg.close)
 
     header = QLabel(f"WF from C1·C2 | Slots = {nSlot}, Phases = {nPhase}")
     header.setAlignment(Qt.AlignCenter)
     header.setStyleSheet("font-weight: 600; font-size: 14px;")
-    layout.addWidget(header)
+    bodyLayout.addWidget(header)
 
     if subtitle:
         sub = QLabel(subtitle)
         sub.setAlignment(Qt.AlignCenter)
         sub.setStyleSheet("color: #555;")
-        layout.addWidget(sub)
+        bodyLayout.addWidget(sub)
 
     # ----- Matplotlib figure -----
     perPhaseInch = 1.6
@@ -111,6 +223,7 @@ def showWindingFunctionDialog(
     scroll.setWidgetResizable(True)
     scroll.setWidget(container)
 
-    layout.addWidget(scroll, stretch=1)
+    bodyLayout.addWidget(scroll, stretch=1)
+    layout.addWidget(body, stretch=1)
 
     dlg.exec()

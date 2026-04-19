@@ -13,5 +13,8 @@
   "phase_start_end_arrow_line_width": 1.4,
   "phase_marker_outer_size": 10.0,
   "phase_marker_inner_size": 6.0,
-  "phase_marker_line_width": 1.2
+  "phase_marker_line_width": 1.2,
+  "radial_inner_radius": 1.8,
+  "radial_outer_radius": 2.6,
+  "radial_outer_arc_extra_deg": 15
 }

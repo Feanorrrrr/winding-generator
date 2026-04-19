@@ -5,7 +5,8 @@ import sys
 from typing import Optional, Tuple
 
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
     QApplication,
     QWidget,
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import (
 from C1 import generate_C1
 from C2 import generate_C2
 from WindingFunction import showWindingFunctionDialog
-from Winding_Diagram import showWindingDiagramDialog
+from WindingDiagram import showWindingDiagramDialog
 
 
 def _format_matrix(mat: np.ndarray, maxRows: int = 200, maxCols: int = 50) -> str:
@@ -53,15 +54,96 @@ def _format_matrix(mat: np.ndarray, maxRows: int = 200, maxCols: int = 50) -> st
     return txt
 
 
+class _CustomTitleBar(QWidget):
+    def __init__(self, parentWindow: "MainWindow"):
+        super().__init__(parentWindow)
+        self._dragOffset: Optional[QPoint] = None
+        self._parentWindow = parentWindow
+        self._buildUi()
+
+    def _buildUi(self):
+        self.setFixedHeight(40)
+
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 6, 8, 6)
+        row.setSpacing(6)
+
+        self.titleLabel = QLabel(self._parentWindow.windowTitle())
+        self.titleLabel.setStyleSheet("font-weight: 600;")
+        row.addWidget(self.titleLabel)
+        row.addStretch(1)
+
+        self.btnAlwaysOnTop = QPushButton("📌")
+        self.btnAlwaysOnTop.setCheckable(True)
+        self.btnAlwaysOnTop.setToolTip("Always on top")
+        self.btnAlwaysOnTop.setFixedSize(34, 26)
+        row.addWidget(self.btnAlwaysOnTop)
+
+        self.btnMinimize = QPushButton("—")
+        self.btnMinimize.setToolTip("Minimize")
+        self.btnMinimize.setFixedSize(34, 26)
+        row.addWidget(self.btnMinimize)
+
+        self.btnMaxRestore = QPushButton("□")
+        self.btnMaxRestore.setToolTip("Maximize/Restore")
+        self.btnMaxRestore.setFixedSize(34, 26)
+        row.addWidget(self.btnMaxRestore)
+
+        self.btnClose = QPushButton("✕")
+        self.btnClose.setToolTip("Close")
+        self.btnClose.setFixedSize(34, 26)
+        self.btnClose.setStyleSheet("QPushButton:hover { background: #e81123; color: white; }")
+        row.addWidget(self.btnClose)
+
+    def setMaximizedState(self, isMaximized: bool):
+        self.btnMaxRestore.setText("❐" if isMaximized else "□")
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and not self._parentWindow.isMaximized():
+            self._dragOffset = event.globalPosition().toPoint() - self._parentWindow.frameGeometry().topLeft()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._dragOffset is not None and event.buttons() & Qt.LeftButton:
+            self._parentWindow.move(event.globalPosition().toPoint() - self._dragOffset)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._dragOffset = None
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._parentWindow.onToggleMaxRestore()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+
 class MainWindow(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Winding generator")
+        self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
         self._buildUi()
         self._connectSignals()
 
     def _buildUi(self):
         root = QVBoxLayout(self)
+        root.setContentsMargins(1, 1, 1, 1)
+        root.setSpacing(0)
+
+        self.titleBar = _CustomTitleBar(self)
+        root.addWidget(self.titleBar)
+
+        body = QWidget()
+        bodyLayout = QVBoxLayout(body)
+        bodyLayout.setContentsMargins(10, 10, 10, 10)
+        bodyLayout.setSpacing(6)
 
         # ========== Top: Inputs ==========
         top = QVBoxLayout()
@@ -70,14 +152,16 @@ class MainWindow(QWidget):
         rowSlot = QHBoxLayout()
         rowSlot.addWidget(QLabel("Slot number"))
         self.slotInput = QLineEdit()
-        self.slotInput.setPlaceholderText("slot number should be a multiple of phase number and greater than 0")
+        self.slotInput.setPlaceholderText("slot number must be a positive integer")
+        self.slotInput.setValidator(QIntValidator(1, 10**9, self))
         rowSlot.addWidget(self.slotInput)
 
         # Phase number
         rowPhase = QHBoxLayout()
         rowPhase.addWidget(QLabel("Phase number"))
         self.phaseInput = QLineEdit()
-        self.phaseInput.setPlaceholderText("phase number should be a integer factor of slot number and greater than 0")
+        self.phaseInput.setPlaceholderText("phase number must be a positive integer")
+        self.phaseInput.setValidator(QIntValidator(1, 10**9, self))
         rowPhase.addWidget(self.phaseInput)
 
         # Winding type
@@ -123,9 +207,10 @@ class MainWindow(QWidget):
         self.c2Output.setReadOnly(True)
         bottom.addWidget(self.c2Output)
 
-        root.addLayout(top)
-        root.addSpacing(6)
-        root.addLayout(bottom)
+        bodyLayout.addLayout(top)
+        bodyLayout.addSpacing(6)
+        bodyLayout.addLayout(bottom)
+        root.addWidget(body, stretch=1)
 
         self.resize(780, 680)
 
@@ -134,11 +219,37 @@ class MainWindow(QWidget):
         self.btnWindingFunction.clicked.connect(self.onShowWindingFunction)
         self.btnWindingDiagram.clicked.connect(self.onShowWindingDiagram)
         self.btnGenerate.clicked.connect(self.onGenerateMatrices)
+        self.titleBar.btnAlwaysOnTop.toggled.connect(self.onToggleAlwaysOnTop)
+        self.titleBar.btnMinimize.clicked.connect(self.showMinimized)
+        self.titleBar.btnMaxRestore.clicked.connect(self.onToggleMaxRestore)
+        self.titleBar.btnClose.clicked.connect(self.close)
 
         # Auto-clear on any input change
         self.slotInput.textChanged.connect(self.clearOutputs)
         self.phaseInput.textChanged.connect(self.clearOutputs)
         self.typeCombo.currentIndexChanged.connect(self.clearOutputs)
+
+    def onToggleAlwaysOnTop(self, checked: bool):
+        # Applying this flag requires re-showing the window.
+        wasMaximized = self.isMaximized()
+        windowGeometry = self.geometry()
+
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, checked)
+        self.show()
+
+        if wasMaximized:
+            self.showMaximized()
+        else:
+            self.setGeometry(windowGeometry)
+        self.titleBar.btnAlwaysOnTop.setChecked(checked)
+        self.titleBar.setMaximizedState(self.isMaximized())
+
+    def onToggleMaxRestore(self):
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+        self.titleBar.setMaximizedState(self.isMaximized())
 
     def clearOutputs(self):
         self.c1Output.clear()
@@ -155,7 +266,7 @@ class MainWindow(QWidget):
             nSlot = int(slotText)
             nPhase = int(phaseText)
         except ValueError:
-            self._warn("Please enter valid integers for slot and phase.")
+            self._warn("Please enter positive integers for slot and phase.")
             return None
 
         if nSlot <= 0 or nPhase <= 0:
